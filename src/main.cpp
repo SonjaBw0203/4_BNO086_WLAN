@@ -41,6 +41,7 @@ BNO08x_D bno4(6);  // RST Sensor 4
 sh2_SensorValue_t w;  // Zwischenpuffer für ein empfangenes Sensor-Event 
 float a[4][3], g[4][3], q[4][4]; //a=Beschl., g=Gyro, q=Quaternion, letzte Messwerte je Sensor speichern [Sensor][Achse]
 unsigned long tA[4], tG[4], tQ[4];  // Zeitstempel der letzten Werte je Sensor speichern [Sensor]
+uint8_t stA[4], stG[4], stQ[4]; // Genauigkeitsstatus der Beschleunigung, Gyro, Quaternion je Sensor 
 
 WiFiServer server(5000);  // TCP-Server auf Port 5000 
 WiFiClient client;        // aktuell verbundenen PC-Client (wird nur von Kern 0 benutzt)
@@ -53,6 +54,7 @@ struct Messung {
   uint8_t s;                         // Sensor 0-3
   uint32_t tA, tG, tQ;               // Zeitstempel
   float a[3], g[3], q[4];            // Beschleunigung, Drehrate, Quaternion
+  uint8_t stA, stG, stQ;              // Genauigkeitsstatus
 };
 
 // aktivieren der drei benötigten Reports eines Sensors
@@ -75,13 +77,16 @@ bool merke(int s) {
   switch (w.sensorId) {
     case SH2_LINEAR_ACCELERATION:
       tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
+      stA[s] = w.status & 0x03;  // Genauigkeit der Beschleunigung merken
       return true;
     case SH2_GYROSCOPE_CALIBRATED:
       tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
+      stG[s] = w.status & 0x03;  // Genauigkeit des Gyroskops merken
       break;
     case SH2_GAME_ROTATION_VECTOR:
       tQ[s] = t; q[s][0] = u.gameRotationVector.real; q[s][1] = u.gameRotationVector.i;
       q[s][2] = u.gameRotationVector.j; q[s][3] = u.gameRotationVector.k;
+      stQ[s] = w.status & 0x03;  // Genauigkeit des Game-Rotation-Vektors (Quaternion) merken
       break;
   }
   return false;
@@ -93,6 +98,7 @@ void zeile(int s)
 {
   Messung m;
   m.s = s; m.tA = tA[s]; m.tG = tG[s]; m.tQ = tQ[s];
+  m.stA = stA[s]; m.stG = stG[s]; m.stQ = stQ[s]; // alle Genauigkeitswerte mitgeben
   memcpy(m.a, a[s], sizeof(m.a));
   memcpy(m.g, g[s], sizeof(m.g));
   memcpy(m.q, q[s], sizeof(m.q));
@@ -124,10 +130,10 @@ void sendeTask(void *)
     {
       // Rohwerte in Textzeile umwandeln
       pn += snprintf(puffer + pn, sizeof(puffer) - pn,
-                     "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f\n",
+                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u\n",,
                      m->s + 1, (unsigned long)m->tA, m->a[0], m->a[1], m->a[2],
                      (unsigned long)m->tG, m->g[0], m->g[1], m->g[2],
-                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3]);
+                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3], m->stA, m->stG, m->stQ);
       vRingbufferReturnItem(ring, m); //Platz im Ringpuffer wieder freigeben
     }
 
