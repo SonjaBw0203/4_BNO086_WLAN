@@ -159,7 +159,7 @@ void setup() {
 
   Serial.begin(921600); // für USB hohe Baudrate, damit 100 Hz Zeilen sicher durchpassen
   
-  ring = xRingbufferCreate(16384, RINGBUF_TYPE_NOSPLIT);  // 16 kBRingpuffer anlegen (Kern 1 schreibt, Kern 0 liest )
+  ring = xRingbufferCreate(131072, RINGBUF_TYPE_NOSPLIT);  // 128 kBRingpuffer anlegen (Kern 1 schreibt, Kern 0 liest )
 
   // alle CS-Leitungen inaktiv (HIGH), damit sich die Sensoren beim STart nicht gegenseitig stören
   pinMode(CS_1, OUTPUT); digitalWrite(CS_1, HIGH);
