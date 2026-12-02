@@ -130,7 +130,7 @@ void sendeTask(void *)
     {
       // Rohwerte in Textzeile umwandeln
       pn += snprintf(puffer + pn, sizeof(puffer) - pn,
-                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u\n",,
+                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u\n",
                      m->s + 1, (unsigned long)m->tA, m->a[0], m->a[1], m->a[2],
                      (unsigned long)m->tG, m->g[0], m->g[1], m->g[2],
                      (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3], m->stA, m->stG, m->stQ);

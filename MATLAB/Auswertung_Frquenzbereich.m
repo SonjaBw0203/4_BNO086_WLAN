@@ -37,6 +37,15 @@ for i = 1:3                                                      % NEU: Schleife
     legend("FFT (ein Abschnitt)", "Welch (gemittelt)");
     title(datei + " | Sensor " + k + ", " + achsen(i), "Interpreter", "none");
 
+        % NEU: dieselben Kurven mit linearen Achsen
+    figure("Name", achsen(i) + " linear");                       % NEU: eigene Figure
+    plot(f, sqrt(P_fft), "Color", [0.75 0.75 0.75]); hold on; grid on;   % NEU: FFT (grau), lineare Achsen
+    plot(f_w, sqrt(P_w), "b", "LineWidth", 1.5);                 % NEU: Welch (blau)
+    xlabel("f in Hz"); ylabel(achsen(i) + " in (m/s^2)/\surdHz");
+    legend("FFT (ein Abschnitt)", "Welch (gemittelt)");
+    title(datei + " | Sensor " + k + ", " + achsen(i) + " (linear)", "Interpreter", "none");
+    xlim([0 fs/2]);                                              % NEU: 0 bis 50 Hz
+
     df = f_w(2) - f_w(1);                                        % Frequenzabstand
     fprintf("%s: Std Zeitbereich %.4f | aus Welch %.4f m/s^2\n", achsen(i), std(ag), sqrt(sum(P_w) * df));  % Kontrolle
 end

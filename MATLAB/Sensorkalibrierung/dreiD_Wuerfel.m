@@ -3,6 +3,12 @@
 clear; clc; close all;
 s = tcpclient("192.168.4.1", 5000);                            % Verbindung zum ESP
 
+ordner = "C:\Users\Sonja\Documents\PlatformIO\Projects\4_BNO086_WLAN\MATLAB\Messungen_Gierwinkel";  % NEU: Speicherort
+if ~isfolder(ordner), mkdir(ordner); end                       % NEU: Ordner anlegen, falls nicht vorhanden
+fid = fopen(fullfile(ordner, "WLAN_" + string(datetime('now', 'Format', 'yyyy-MM-dd_HH-mm-ss')) + ".log"), 'w');  % NEU: Logdatei oeffnen
+tStartUhr = string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));   % NEU: Startzeit merken
+tStart = tic; bytes = 0;                                       % NEU: Dauer und Datenmenge mitzaehlen
+
 % --- Quader (Form einer Sensorplatine) ---
 L = 2; B = 1.4; H = 0.3;                                       % Laenge (x), Breite (y), Hoehe (z)
 V = [-L -B -H;  L -B -H;  L B -H; -L B -H;                     % 8 Eckpunkte: unten ...
@@ -41,14 +47,17 @@ puffer = "";                                                   % unvollstaendige
 while ishandle(fig)
     if s.NumBytesAvailable > 0
         b = read(s, s.NumBytesAvailable, "uint8");             % neue Daten holen
+        fwrite(fid,b);
+        bytes = bytes + numel(b);
         puffer = puffer + string(char(b(:)'));                 % an den Puffer haengen
         z = split(puffer, newline);                            % in Zeilen aufteilen
         puffer = z(end);                                       % letzte (evtl. unvollstaendige) Zeile aufheben
         z = strtrim(z(1:end-1));                               % vollstaendige Zeilen
-        z = z(count(z, "|") == 3 & count(z, " ") == 16);       % nur gueltige Datenzeilen
+        z = z(count(z, "|") == 3 & count(z, " ") >= 16);       % gueltige Datenzeilen (mit oder ohne Status)
         if ~isempty(z)
             d = str2double(split(replace(z, "|", " ")));       % in Zahlen umwandeln
             if numel(z) == 1, d = d'; end                      % bei nur einer Zeile: als Zeile drehen
+            d = d(:, 1:14);                                    % Status-Spalten (falls vorhanden) weglassen
             for k = 1:4
                 n = find(d(:, 1) == k, 1, "last");             % neueste Zeile von Sensor k
                 if ~isempty(n)
@@ -64,6 +73,11 @@ while ishandle(fig)
     end
     drawnow limitrate;                                         % Bild aktualisieren (max. ca. 20 Mal pro s)
 end
+txt = sprintf("Start %s, Ende %s, Dauer %.0f s, %.1f MB", tStartUhr, ...    % NEU: Zusammenfassung
+      string(datetime('now', 'Format', 'HH:mm:ss')), toc(tStart), bytes/1e6);
+fprintf("%s\n", txt);                                          % NEU: im Command Window
+fprintf(fid, "%% %s\n", txt);                                  % NEU: ans Ende des Logs
+fclose(fid);                                                   % NEU: Logdatei schliessen
 clear s                                                        % Verbindung schliessen
 
 %% Hilfsfunktionen
