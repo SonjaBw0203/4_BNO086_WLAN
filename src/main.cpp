@@ -33,6 +33,55 @@ const uint8_t KALI = (SH2_CAL_ACCEL | SH2_CAL_GYRO | SH2_CAL_MAG); // aktiv
 #define CS_4 5
 #define INT_4 39
 
+// Pinbelegung GPS
+#define GPS1_RX 18
+#define GPS1_TX 17
+#define GPS2_RX 16
+#define GPS2_TX 15
+
+HardwareSerial gps1(1); // GPS 1 auf UART 1
+HardwareSerial gps2(2); // GPS 2 auf UART 2
+
+char gpsZeile[2][128]; // je GPS ein Puffer f+r die aktuelle NMEA-Zeile
+uint8_t gpsLaenge[2] = {0, 0}; // wie viele Zeichen schon im Puffer stehen
+
+void gpsStarten(HardwareSerial &g, int rx, int tx)
+{
+  g.setRxBufferSize(1024); // großer Empfangspuffer
+  g.begin(9600, SERIAL_8N1, rx, tx); // GPS auf 9600 Baud starten (Werkseinstellung)
+  delay(100);   // Modul hochfahren lassen
+  g.print("$PMTK251,115200*1F\r\n"); // GPS auf 115200 Baud umstellen
+  delay(100);   // Umstellung abwarten
+  g.end(); // UART schließen
+  g.begin(115200, SERIAL_8N1, rx, tx); // GPS auf 115200 Baud starten
+  delay(100);  
+  g.print("$PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0*28\r\n"); // nur GGA (satelliten) und RMC (Geschwindigkeit) ausgeben
+  delay(50);
+  g.print("$PMTK220,100*2F\r\n"); // 10 Hz Ausgabe
+  delay(50);
+  g.print("$PMTK386,0*23\r\n"); // static Navigation aus (kleine v nicht auf 0)
+}
+
+// Zeichen von einem GPS einsammeln, gibt true zurück, wenn eine Zeile komplett ist
+bool gpsLesen(HardwareSerial &g, int nr)
+{
+  while (g.available())
+  {
+    char c = g.read();
+    if (c == '\n') // Zeilenende
+    {
+      gpsZeile[nr][gpsLaenge[nr]] = 0; // String terminieren
+      gpsLaenge[nr] = 0; // Puffer zurücksetzen
+      return true; // Zeile fertig
+    }
+    else if (c != '\r' && gpsLaenge[nr] < sizeof(gpsZeile[nr]) - 1) // kein Wagenrücklauf und noch Platz im Puffer
+    {
+      gpsZeile[nr][gpsLaenge[nr]++] = c; // Zeichen in Puffer legen
+    }
+  }
+  return false; // keine Zeile fertig
+}
+
 BNO08x_A bno1(2);   // RST Sensor 1
 BNO08x_B bno2(47);  // RST Sensor 2
 BNO08x_C bno3(40);  // RST Sensor 3
@@ -109,11 +158,19 @@ void zeile(int s)
 // holt Rohwerte aus dem Ringpuffer, macht daraus Textzeilen und schickt sie über WLAN
 void sendeTask(void *)
 {
-  static char puffer[1500]; // 1500 Byte Puffer für eine Zeile
+  static char puffer[2048]; // 2048 Byte Puffer für eine Zeile
   int pn = 0; // aktuelle Position im Puffer (Anzahl Zeichen im Puffer)
   unsigned long tSenden = 0, tAus = 0;
   while (true)
   {
+    // GPS-Zeilen einsammeln und an den Sendepuffer anhaengen
+    for (int nr = 0; nr < 2; nr++) {                                // beide GPS-Module
+      HardwareSerial &gps = (nr == 0) ? gps1 : gps2;                // Name gps statt g (g ist schon das Gyro-Array)
+      if (gpsLesen(gps, nr)) {                                      // neue NMEA-Zeile komplett?
+        pn += snprintf(puffer + pn, sizeof(puffer) - pn,            // an Puffer anhaengen statt direkt senden
+                       "G%d %lu %s\n", nr + 1, micros(), gpsZeile[nr]);   // Zeit mit micros() wie bei den BNOs
+      }
+    }
     // neuen Client annehmen, alte Verbindung dabei trennen
     WiFiClient neuer = server.available();
     if (neuer)
@@ -166,6 +223,9 @@ void setup() {
   Serial.begin(921600); // für USB hohe Baudrate, damit 100 Hz Zeilen sicher durchpassen
   
   ring = xRingbufferCreate(131072, RINGBUF_TYPE_NOSPLIT);  // 128 kBRingpuffer anlegen (Kern 1 schreibt, Kern 0 liest )
+
+  gpsStarten(gps1, GPS1_RX, GPS1_TX); // GPS 1 starten
+  gpsStarten(gps2, GPS2_RX, GPS2_TX); // GPS 2 starten
 
   // alle CS-Leitungen inaktiv (HIGH), damit sich die Sensoren beim STart nicht gegenseitig stören
   pinMode(CS_1, OUTPUT); digitalWrite(CS_1, HIGH);
