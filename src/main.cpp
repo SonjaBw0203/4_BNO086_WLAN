@@ -88,6 +88,8 @@ BNO08x_C bno3(40);  // RST Sensor 3
 BNO08x_D bno4(6);  // RST Sensor 4    
 
 sh2_SensorValue_t w;  // Zwischenpuffer für ein empfangenes Sensor-Event 
+float r[4][3]; // Rohbeschleunigung MIT Schwerkraft je Sensor [Sensor][Achse]
+float grav[4][3]; // geschätzte Schwerkraft je Sensor 
 float a[4][3], g[4][3], q[4][4]; //a=Beschl., g=Gyro, q=Quaternion, letzte Messwerte je Sensor speichern [Sensor][Achse]
 unsigned long tA[4], tG[4], tQ[4];  // Zeitstempel der letzten Werte je Sensor speichern [Sensor]
 uint8_t stA[4], stG[4], stQ[4]; // Genauigkeitsstatus der Beschleunigung, Gyro, Quaternion je Sensor 
@@ -103,6 +105,8 @@ struct Messung {
   uint8_t s;                         // Sensor 0-3
   uint32_t tA, tG, tQ;               // Zeitstempel
   float a[3], g[3], q[4];            // Beschleunigung, Drehrate, Quaternion
+  float r[3];                         // Rohbeschleunigung MIT Schwerkraft
+  float grav[3];                      // geschätzte Schwerkraft
   uint8_t stA, stG, stQ;              // Genauigkeitsstatus
 };
 
@@ -110,9 +114,11 @@ struct Messung {
 // Intervall 1000 mikro Sekunden = 100 Hz
 // Delays geben dem Sensor Zeit, jeden Befehl zu verarbeiten.
 template <class B> void reportsAn(B &b) {
-  b.enableReport(SH2_LINEAR_ACCELERATION, 10000);  delay(100);
+  b.enableReport(SH2_LINEAR_ACCELERATION, 20000);  delay(100);
   b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
-  b.enableReport(SH2_GAME_ROTATION_VECTOR, 20000);
+  b.enableReport(SH2_GAME_ROTATION_VECTOR, 20000); delay(100);
+  b.enableReport(SH2_ACCELEROMETER, 20000); delay(100);
+  b.enableReport(SH2_GRAVITY, 20000); delay(100);
 }
 
 // Sortieren den empfangenen Datenpakets (w) an die richtige Stelle:
@@ -124,6 +130,12 @@ bool merke(int s) {
   unsigned long t = micros();
   auto &u = w.un;
   switch (w.sensorId) {
+    case SH2_ACCELEROMETER:
+      r[s][0] = u.accelerometer.x; r[s][1] = u.accelerometer.y; r[s][2] = u.accelerometer.z;
+      break;
+      case SH2_GRAVITY:
+      grav[s][0] = u.gravity.x; grav[s][1] = u.gravity.y; grav[s][2] = u.gravity.z;
+      break;
     case SH2_LINEAR_ACCELERATION:
       tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
       stA[s] = w.status & 0x03;  // Genauigkeit der Beschleunigung merken
@@ -151,6 +163,8 @@ void zeile(int s)
   memcpy(m.a, a[s], sizeof(m.a));
   memcpy(m.g, g[s], sizeof(m.g));
   memcpy(m.q, q[s], sizeof(m.q));
+  memcpy(m.r, r[s], sizeof(m.r));
+  memcpy(m.grav, grav[s], sizeof(m.grav));
   if (xRingbufferSend(ring, &m, sizeof(m), 0) != pdTRUE) verloren++;  // Puffer voll -> zaehlen statt warten
 }
 
@@ -187,10 +201,11 @@ void sendeTask(void *)
     {
       // Rohwerte in Textzeile umwandeln
       pn += snprintf(puffer + pn, sizeof(puffer) - pn,
-                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u\n",
+                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u %.4f %.4f %.4f %.4f %.4f %.4f\n",
                      m->s + 1, (unsigned long)m->tA, m->a[0], m->a[1], m->a[2],
                      (unsigned long)m->tG, m->g[0], m->g[1], m->g[2],
-                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3], m->stA, m->stG, m->stQ);
+                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3], m->stA, m->stG, m->stQ,
+                    m->r[0],m->r[1], m->r[2], m->grav[0], m->grav[1], m->grav[2]);
       vRingbufferReturnItem(ring, m); //Platz im Ringpuffer wieder freigeben
     }
 

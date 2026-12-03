@@ -253,6 +253,8 @@ xlabel("x in m"); ylabel("y in m");                 % Achsen
 title("ZUPT + Offset nachgef. + Nachkorrektur");    % Titel
 fprintf("Endabstand Stufe 5: %.2f m\n", norm(p(end, :)));   % Abstand Ende - Start
 
+
+
 %% Als PDF speichern
-[~, name] = fileparts(datei);                       % Dateiname des Logs ohne Endung
-exportgraphics(gcf, fullfile(pfad, name + "_Stufen.pdf"), "ContentType", "vector");   % aktuelle Figure als PDF
+% [~, name] = fileparts(datei);                       % Dateiname des Logs ohne Endung
+% exportgraphics(gcf, fullfile(pfad, name + "_Stufen.pdf"), "ContentType", "vector");   % aktuelle Figure als PDF
