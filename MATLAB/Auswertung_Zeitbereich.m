@@ -8,7 +8,7 @@ d = str2double(split(replace(txt, "|", " ")));                     % in Zahlen u
 d = d(all(~isnan(d), 2), :);                                       % fehlerhafte Zeilen entfernen
 
 %stufe = 1000/128;                                                  % Aufloesung in mm/s^2 = Kaestchengroesse
-stufe = 9,6;
+stufe = 9.6;
 grenze = 70;                                                       % Achsenbereich +-60 mm/s^2 (fuer alle Sensoren gleich)
 
 figEinzel = figure("Position", [100 100 1000 850]);                      % Figure

@@ -1,5 +1,5 @@
-// Zwei BNO085 ueber SPI, Ausgabe per WLAN und USB
-// Zeile (26 Werte): tA1 a1 | tG1 g1 | tQ1 q1 | tA2 a2 | tG2 g2 | tQ2 q2
+// Vier BNO086 ueber SPI, zwei GPS ueber UART, Ausgabe per WLAN
+// Zeile (22 Werte): s | tA lin | tG gyro | tQ quat | tR acc | tGrav grav
 #include <Arduino.h>
 #include <BNO08x_A.h> // Treiber-Kopie für Sensor 1
 #include <BNO08x_B.h> // Treiber-Kopie für Sensor 2
@@ -10,18 +10,25 @@
 
 // sh2-Funktionen der vier Treiber-Kopien bekannt machen (Kalibrierung)
 extern "C" {
-  int bnoA_sh2_setCalConfig(uint8_t sensors); int bnoA_sh2_clearDcdAndReset(void); // Sensor 1
-  int bnoB_sh2_setCalConfig(uint8_t sensors); int bnoB_sh2_clearDcdAndReset(void); // Sensor 2
-  int bnoC_sh2_setCalConfig(uint8_t sensors); int bnoC_sh2_clearDcdAndReset(void); // Sensor 3
-  int bnoD_sh2_setCalConfig(uint8_t sensors); int bnoD_sh2_clearDcdAndReset(void); // Sensor 4
+  int bnoA_sh2_setCalConfig(uint8_t sensors); //int bnoA_sh2_clearDcdAndReset(void); // Sensor 1
+  int bnoB_sh2_setCalConfig(uint8_t sensors); // int bnoB_sh2_clearDcdAndReset(void); // Sensor 2
+  int bnoC_sh2_setCalConfig(uint8_t sensors); //int bnoC_sh2_clearDcdAndReset(void); // Sensor 3
+  int bnoD_sh2_setCalConfig(uint8_t sensors); // int bnoD_sh2_clearDcdAndReset(void); // Sensor 4
+
+  // gelernte Kalibrierung speichern
+  int bnoA_sh2_saveDcdNow(void);
+  int bnoB_sh2_saveDcdNow(void);   
+  int bnoC_sh2_saveDcdNow(void); 
+  int bnoD_sh2_saveDcdNow(void);   
 
   //TEST:
     int bnoA_sh2_getCalConfig(uint8_t *pSensors);  // Kalibrier-Einstellung von Sensor 1 auslesen
 }
 
-// Dynamische Eigenkalibrierung der Sensoren aktiv oder inaktiv schalten
-// const uint8_t KALI = 0; // inaktiv
-const uint8_t KALI = (SH2_CAL_ACCEL | SH2_CAL_GYRO | SH2_CAL_MAG); // aktiv
+// Dynamische Eigenkalibrierung: im Normalbetrieb nur Gyro, im Kalibriermodus alle
+const uint8_t KALI_NORMAL = SH2_CAL_GYRO;                                 // Messbetrieb: nur Gyro-Offset nachfuehren
+const uint8_t KALI_VOLL   = (SH2_CAL_ACCEL | SH2_CAL_GYRO | SH2_CAL_MAG); // Kalibriermodus: alles lernen
+uint8_t KALI = KALI_NORMAL;                                               // aktuelle Einstellung (nach dem Einschalten: Normalbetrieb)
 
 // Pinbelegung: Chip-Select und Interrupt-Leitung je Sensor
 #define CS_1 10
@@ -91,8 +98,7 @@ sh2_SensorValue_t w;  // Zwischenpuffer für ein empfangenes Sensor-Event
 float r[4][3]; // Rohbeschleunigung MIT Schwerkraft je Sensor [Sensor][Achse]
 float grav[4][3]; // geschätzte Schwerkraft je Sensor 
 float a[4][3], g[4][3], q[4][4]; //a=Beschl., g=Gyro, q=Quaternion, letzte Messwerte je Sensor speichern [Sensor][Achse]
-unsigned long tA[4], tG[4], tQ[4];  // Zeitstempel der letzten Werte je Sensor speichern [Sensor]
-uint8_t stA[4], stG[4], stQ[4]; // Genauigkeitsstatus der Beschleunigung, Gyro, Quaternion je Sensor 
+unsigned long tA[4], tG[4], tQ[4], tR[4], tGrav[4];  // Zeitstempel der letzten Werte je Sensor speichern [Sensor]
 
 WiFiServer server(5000);  // TCP-Server auf Port 5000 
 WiFiClient client;        // aktuell verbundenen PC-Client (wird nur von Kern 0 benutzt)
@@ -103,18 +109,17 @@ volatile unsigned long verloren = 0;  // Anzahl der verlorenen Zeilen, wenn Ring
 // Rohwerte eines Sensors zu einem Zeitpunkt (Kern 1 legt sie ab, Kern 0 macht Text daraus)
 struct Messung {
   uint8_t s;                         // Sensor 0-3
-  uint32_t tA, tG, tQ;               // Zeitstempel
+  uint32_t tA, tG, tQ, tR, tGrav;    // Zeitstempel
   float a[3], g[3], q[4];            // Beschleunigung, Drehrate, Quaternion
   float r[3];                         // Rohbeschleunigung MIT Schwerkraft
   float grav[3];                      // geschätzte Schwerkraft
-  uint8_t stA, stG, stQ;              // Genauigkeitsstatus
 };
 
 // aktivieren der drei benötigten Reports eines Sensors
 // Intervall 1000 mikro Sekunden = 100 Hz
 // Delays geben dem Sensor Zeit, jeden Befehl zu verarbeiten.
 template <class B> void reportsAn(B &b) {
-  b.enableReport(SH2_LINEAR_ACCELERATION, 20000);  delay(100);
+  //b.enableReport(SH2_LINEAR_ACCELERATION, 20000);  delay(100);
   b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
   b.enableReport(SH2_GAME_ROTATION_VECTOR, 20000); delay(100);
   b.enableReport(SH2_ACCELEROMETER, 20000); delay(100);
@@ -131,23 +136,20 @@ bool merke(int s) {
   auto &u = w.un;
   switch (w.sensorId) {
     case SH2_ACCELEROMETER:
-      r[s][0] = u.accelerometer.x; r[s][1] = u.accelerometer.y; r[s][2] = u.accelerometer.z;
-      break;
-      case SH2_GRAVITY:
-      grav[s][0] = u.gravity.x; grav[s][1] = u.gravity.y; grav[s][2] = u.gravity.z;
-      break;
-    case SH2_LINEAR_ACCELERATION:
-      tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
-      stA[s] = w.status & 0x03;  // Genauigkeit der Beschleunigung merken
+      tR[s] = t; r[s][0] = u.accelerometer.x; r[s][1] = u.accelerometer.y; r[s][2] = u.accelerometer.z;
       return true;
+      case SH2_GRAVITY:
+      tGrav[s] = t; grav[s][0] = u.gravity.x; grav[s][1] = u.gravity.y; grav[s][2] = u.gravity.z;
+      break;
+    // case SH2_LINEAR_ACCELERATION:
+    //   tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
+    //   return true;
     case SH2_GYROSCOPE_CALIBRATED:
       tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
-      stG[s] = w.status & 0x03;  // Genauigkeit des Gyroskops merken
       break;
     case SH2_GAME_ROTATION_VECTOR:
       tQ[s] = t; q[s][0] = u.gameRotationVector.real; q[s][1] = u.gameRotationVector.i;
       q[s][2] = u.gameRotationVector.j; q[s][3] = u.gameRotationVector.k;
-      stQ[s] = w.status & 0x03;  // Genauigkeit des Game-Rotation-Vektors (Quaternion) merken
       break;
   }
   return false;
@@ -158,8 +160,7 @@ bool merke(int s) {
 void zeile(int s)
 {
   Messung m;
-  m.s = s; m.tA = tA[s]; m.tG = tG[s]; m.tQ = tQ[s];
-  m.stA = stA[s]; m.stG = stG[s]; m.stQ = stQ[s]; // alle Genauigkeitswerte mitgeben
+  m.s = s; m.tA = tA[s]; m.tG = tG[s]; m.tQ = tQ[s] ; m.tR = tR[s]; m.tGrav = tGrav[s];
   memcpy(m.a, a[s], sizeof(m.a));
   memcpy(m.g, g[s], sizeof(m.g));
   memcpy(m.q, q[s], sizeof(m.q));
@@ -201,11 +202,13 @@ void sendeTask(void *)
     {
       // Rohwerte in Textzeile umwandeln
       pn += snprintf(puffer + pn, sizeof(puffer) - pn,
-                                          "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f %u %u %u %.4f %.4f %.4f %.4f %.4f %.4f\n",
-                     m->s + 1, (unsigned long)m->tA, m->a[0], m->a[1], m->a[2],
+                     "%d | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f %.4f | %lu %.4f %.4f %.4f | %lu %.4f %.4f %.4f\n",
+                     m->s + 1, 
+                    //  (unsigned long)m->tA, m->a[0], m->a[1], m->a[2],
                      (unsigned long)m->tG, m->g[0], m->g[1], m->g[2],
-                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3], m->stA, m->stG, m->stQ,
-                    m->r[0],m->r[1], m->r[2], m->grav[0], m->grav[1], m->grav[2]);
+                     (unsigned long)m->tQ, m->q[0], m->q[1], m->q[2], m->q[3],
+                     (unsigned long)m->tR,m->r[0],m->r[1], m->r[2], 
+                     (unsigned long)m->tGrav, m->grav[0], m->grav[1], m->grav[2]);
       vRingbufferReturnItem(ring, m); //Platz im Ringpuffer wieder freigeben
     }
 
@@ -272,7 +275,7 @@ void setup() {
 
     reportsAn(bno1); reportsAn(bno2); reportsAn(bno3); reportsAn(bno4);
 
-    bnoA_sh2_clearDcdAndReset(); bnoB_sh2_clearDcdAndReset(); bnoC_sh2_clearDcdAndReset(); bnoD_sh2_clearDcdAndReset(); // gelernte Offsets löschen
+    //bnoA_sh2_clearDcdAndReset(); bnoB_sh2_clearDcdAndReset(); bnoC_sh2_clearDcdAndReset(); bnoD_sh2_clearDcdAndReset(); // gelernte Offsets löschen
 
     // Sende-Task auf Kern 0 starten (Funktion, Name, Stackgroesse, Parameter, Prioritaet, Handle, Kern)
     xTaskCreatePinnedToCore(sendeTask, "senden", 4096, NULL, 1, NULL, 0);
@@ -309,9 +312,28 @@ void loop() {
     bnoD_sh2_setCalConfig(KALI);
   }
 
+    // Befehle aus dem seriellen Monitor: 'k' = Kalibriermodus starten, 's' = speichern und zurueck in den Normalbetrieb
+  if (Serial.available())
+  {
+    char befehl = Serial.read();                                          // empfangenes Zeichen lesen
+    if (befehl == 'k')                                                    // Kalibriermodus starten
+    {
+      KALI = KALI_VOLL;                                                   // Accelerometer, Gyro und Magnetometer duerfen lernen
+      bnoA_sh2_setCalConfig(KALI); bnoB_sh2_setCalConfig(KALI); bnoC_sh2_setCalConfig(KALI); bnoD_sh2_setCalConfig(KALI);
+      Serial.println("Kalibriermodus: Geraet in 6 Lagen ruhig hinlegen, dann 's' senden");
+    }
+    if (befehl == 's')                                                    // speichern und zurueck in den Normalbetrieb
+    {
+      bnoA_sh2_saveDcdNow(); bnoB_sh2_saveDcdNow(); bnoC_sh2_saveDcdNow(); bnoD_sh2_saveDcdNow();  // gelernte Offsets in den Flash schreiben
+      KALI = KALI_NORMAL;                                                 // ab jetzt nur noch Gyro nachfuehren
+      bnoA_sh2_setCalConfig(KALI); bnoB_sh2_setCalConfig(KALI); bnoC_sh2_setCalConfig(KALI); bnoD_sh2_setCalConfig(KALI);
+      Serial.println("Kalibrierung gespeichert, Normalbetrieb");
+    }
+  }
+
 
   // INT = LOW bedeutet, dass ein Sensor neue Daten hat -> diese abholen und merken
-  // NEU: bei neuer Beschleunigung sofort eine Zeile fuer diesen Sensor schreiben
+  //  bei neuer Beschleunigung sofort eine Zeile fuer diesen Sensor schreiben
   while (digitalRead(INT_1) == LOW && bno1.getSensorEvent(&w)) if (merke(0)) zeile(0);
   while (digitalRead(INT_2) == LOW && bno2.getSensorEvent(&w)) if (merke(1)) zeile(1);
   while (digitalRead(INT_3) == LOW && bno3.getSensorEvent(&w)) if (merke(2)) zeile(2);

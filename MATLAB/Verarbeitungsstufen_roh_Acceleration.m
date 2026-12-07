@@ -7,11 +7,56 @@ if isequal(datei,0) % abbrechen, wenn nichts gewählt
 end
 
 txt = strtrim(readlines(fullfile(pfad, datei)));    % alle Zahlen einlesen
-txt = txt(count(txt, "|") == 3 & count(txt, " ") >= 16);    % nur vollständige Datenzeilen behalten
+txt = txt(count(txt, "|") == 4);    % nur BNO-Datenzeilen mit 5 Bloecken (GPS-Zeilen fallen raus)
 d = str2double(split(replace(txt, "|", " ")));  % Zeilen in Zahlen zerlegen
-d = d(:, 1:14); % Statusspalten (falls vorhanden) weglassen
 d = d(all(~isnan(d),2),:);  % fehlerhafte Zeilen entfernen
+d = [d(:,1), d(:,11), zeros(size(d,1),3), d(:,2:5), d(:,6:10), d(:,11:14), d(:,15:18)];
 t0 = min(d(:,2));   % gemeinsamer Zeitnullpunkt
+
+%% Schwerkraft selbst abziehen:
+% Ruhe: Roll und Pitch aus dem Accelerometer bestimmen (R neu setzen)
+% Bewegung: Neigung nur mit dem Gyro weiterdrehen, R_neu = R_alt * dR(omega*dt)
+% mit R ins Weltsystem drehen, Schwerkraft [0; 0; g] abziehen
+N = 15;             % Fensterlaenge Stillstandserkennung - ausprobieren
+schwelle_a = 0.03;  % Schwelle Beschleunigung in m/s^2 - ausprobieren
+schwelle_g = 0.05;  % Schwelle Drehrate in rad/s
+dNeu = [];          % hier werden die Sensoren mit eigener linearer Beschleunigung gesammelt
+for k = 1:4
+    S = d(d(:,1) == k, :);                          % alle Zeilen dieses Sensors
+    t = (S(:,2) - t0) * 1e-6;                       % Zeit in s
+    f  = S(:,16:18);                                % Accelerometer (Beschleunigung + Schwerkraft) im Sensorsystem
+    om = S(:,7:9);                                  % Drehrate im Sensorsystem
+    fBetrag  = sqrt(f(:,1).^2 + f(:,2).^2 + f(:,3).^2);      % Betrag Accelerometer
+    omBetrag = sqrt(om(:,1).^2 + om(:,2).^2 + om(:,3).^2);   % Betrag Drehrate
+    ruhe = movstd(fBetrag, N) < schwelle_a & movmean(omBetrag, N) < schwelle_g;  % Ruhe dieses Sensors
+    fGlatt = movmean(f, N);                         % geglaettetes Accelerometer (weniger Rauschen)
+    R = eye(3);                                     % Drehung Sensorsystem -> Weltsystem (Start: keine Neigung)
+    g = norm(fGlatt(1,:));                          % Betrag der Schwerkraft
+    for n = 1:numel(t)
+        if ruhe(n)                                  % Ruhe: Neigung aus dem Accelerometer
+            fx = fGlatt(n,1); fy = fGlatt(n,2); fz = fGlatt(n,3);
+            roll  = atan2(fy, fz);                  % Rollwinkel (Drehung um x)
+            pitch = atan2(-fx, sqrt(fy^2 + fz^2));  % Nickwinkel (Drehung um y)
+            Rx = [1 0 0; 0 cos(roll) -sin(roll); 0 sin(roll) cos(roll)];          % Drehmatrix um x
+            Ry = [cos(pitch) 0 sin(pitch); 0 1 0; -sin(pitch) 0 cos(pitch)];      % Drehmatrix um y
+            R = Ry * Rx;                            % Neigung neu setzen (Gyro-Fehler zurueckgesetzt)
+            g = norm(fGlatt(n,:));                  % Betrag der Schwerkraft in dieser Ruhe
+        elseif n > 1                                % Bewegung: Neigung nur mit dem Gyro
+            phi = om(n,:)' * (t(n) - t(n-1));       % Drehwinkel-Vektor in diesem Zeitschritt (omega*dt)
+            w = norm(phi);                          % Drehwinkel in rad
+            if w > 0
+                e = phi / w;                        % Drehachse (Einheitsvektor)
+                K = [0 -e(3) e(2); e(3) 0 -e(1); -e(2) e(1) 0];   % Kreuzprodukt-Matrix der Achse
+                dR = eye(3) + sin(w)*K + (1-cos(w))*K*K;          % kleine Drehung (Rodrigues-Formel)
+                R = R * dR;                         % R_neu = R_alt * dR
+            end
+        end
+        aWelt = R * f(n,:)' - [0; 0; g];            % ins Weltsystem drehen und Schwerkraft abziehen
+        S(n,3:5) = (R' * aWelt)';                   % zurueck ins Sensorsystem, damit der Rest des Skripts gleich bleibt
+    end
+    dNeu = [dNeu; S];                               % Sensor k anhaengen
+end
+d = dNeu;                                           % ab hier rechnen alle Stufen mit der eigenen linearen Beschleunigung
 
 %% Trajektorie aus Rohdaten Sensoren einzeln, Sensoreigenens Koordinatensystem
 fig = figure("Name", datei, "Position", [50 50 1600 800]);   % breites Fenster, damit alle 7 Plots Platz haben

@@ -1,7 +1,7 @@
 %% WLAN-Rohdaten vom ESP empfangen und als .log speichern
 % Vorher Laptop mit WLAN "ESP32S3_BNO" verbinden. Beenden: Fenster schliessen
 clear; clc;
-ordner = "C:\Users\Sonja\Documents\PlatformIO\Projects\4_BNO086_WLAN\MATLAB";  % Speicherort
+ordner = "C:\Users\Sonja\Documents\PlatformIO\Projects\4_BNO086_WLAN\MATLAB\Bewegungsmessungen_Acc_LinAcc_Unterschied\nur_Roh_Acc";  % Speicherort
 s   = tcpclient("192.168.4.1", 5000);
 fid = fopen(fullfile(ordner, "WLAN_" + string(datetime('now', 'Format', 'yyyy-MM-dd_HH-mm-ss')) + ".log"), 'w');
 f   = figure('Name', 'Aufnahme laeuft - Fenster schliessen zum Beenden');

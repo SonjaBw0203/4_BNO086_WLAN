@@ -7,12 +7,12 @@ if isequal(datei,0) % abbrechen, wenn nichts gewählt
 end
 
 txt = strtrim(readlines(fullfile(pfad, datei)));    % alle Zahlen einlesen
-txt = txt(count(txt, "|") == 3 & count(txt, " ") >= 22);    % NEU: nur Zeilen MIT Rohbeschleunigung (20 Werte)
+txt = txt(count(txt, "|") == 3 & count(txt, " ") >= 22);    % nur Zeilen MIT Rohbeschleunigung (20 Werte)
 d = str2double(split(replace(txt, "|", " ")));  % Zeilen in Zahlen zerlegen
-d = d(:, 1:20); % NEU: alle 20 Spalten behalten (18:20 = Rohbeschleunigung rx, ry, rz)
+d = d(:, 1:20); % alle 20 Spalten behalten (18:20 = Rohbeschleunigung rx, ry, rz)
 d = d(all(~isnan(d),2),:);  % fehlerhafte Zeilen entfernen
 t0 = min(d(:,2));   % gemeinsamer Zeitnullpunkt
-tRuhe = 5;          % NEU: Laenge der Ruhephase am Anfang in s (fuer den Schwerkraftanteil je Sensor)
+tRuhe = 5;          % Laenge der Ruhephase am Anfang in s (fuer den Schwerkraftanteil je Sensor)
 
 %% Trajektorie aus Rohdaten Sensoren einzeln, Sensoreigenens Koordinatensystem
 fig = figure("Name", datei, "Position", [50 50 1600 800]);   % breites Fenster, damit alle 7 Plots Platz haben
@@ -25,8 +25,8 @@ for k = 1:4                                                 % Sensor 1 bis 4
     S = d(d(:, 1) == k, :);                                 % alle Zeilen dieses Sensors
     [t, iu] = unique((S(:, 2) - t0) * 1e-6);                % Zeit in s, doppelte Zeitstempel entfernen
     S = S(iu, :);                                           % passende Zeilen behalten
-    gRuhe = mean(S(t < tRuhe, 18:19));                      % NEU: Schwerkraftanteil in x', y' (Ruhe, Sensor schraeg)
-    aS = S(:, 18:19) - gRuhe;                               % NEU: Rohbeschleunigung x', y' ohne Schwerkraftanteil
+    gRuhe = mean(S(t < tRuhe, 18:19));                      % Schwerkraftanteil in x', y' (Ruhe, Sensor schraeg)
+    aS = S(:, 18:19) - gRuhe;                               % Rohbeschleunigung x', y' ohne Schwerkraftanteil
     vS = cumtrapz(t, aS);                                   % Beschleunigung -> Geschwindigkeit
     pS = cumtrapz(t, vS);                                   % Geschwindigkeit -> Position
     plot(pS(:, 1), pS(:, 2), farben(k));                    % Trajektorie dieses Sensors
@@ -44,7 +44,7 @@ for k = 1:4 % Sensor 1 bis 4
     S = d(d(:,1) == k,:);   % alle Zeilen dieses Sensors
     [t, iu] = unique((S(:,2) - t0) * 1e-6); % Zeit in s, doppelte Zeitstempel entfernen
     S = S(iu, :);   % passende Zeilen behalten
-    gRuhe = mean(S(t < tRuhe, 18:19));  % NEU: Schwerkraftanteil in x', y' aus der Ruhe (im Sensorsystem konstant)
+    gRuhe = mean(S(t < tRuhe, 18:19));  % Schwerkraftanteil in x', y' aus der Ruhe (im Sensorsystem konstant)
 
     aWelt = zeros(numel(t), 2); % Platz für a_x und a_y im Weltsystem
     for n = 1:numel(t)  % jeden Messwert einzeln
@@ -55,7 +55,7 @@ for k = 1:4 % Sensor 1 bis 4
         psi = atan2(2*(w*z + x*y), 1 - 2*(y^2 + z^2));  % Gierwinkel in rad
         R = [cos(psi), -sin(psi);   % 2D-Rotationsmatrix
             sin(psi), cos(psi)];
-        aSensor = [S(n,18) - gRuhe(1); S(n,19) - gRuhe(2)]; % NEU: Rohbeschleunigung minus Schwerkraftanteil, im Sensorsystem
+        aSensor = [S(n,18) - gRuhe(1); S(n,19) - gRuhe(2)]; % Rohbeschleunigung minus Schwerkraftanteil, im Sensorsystem
         aWelt(n,:) = (R * aSensor)';    % [a_x; a_Y] im Weltsystem
     end
     zeit{k} = t;    % Zeit dieses Sensors merken
@@ -256,8 +256,80 @@ xlabel("x in m"); ylabel("y in m");                 % Achsen
 title("ZUPT + Offset nachgef. + Nachkorrektur");    % Titel
 fprintf("Endabstand Stufe 5: %.2f m\n", norm(p(end, :)));   % Abstand Ende - Start
 
-sgtitle(datei + " | Rohbeschleunigung", "Interpreter", "none");   % NEU: Gesamttitel mit Hinweis auf die Rohdaten
+%% Stufe 5 mit Linear Acceleration (zum Vergleich)
+% Jeden Sensor ins Weltsystem drehen, diesmal mit der Linear Acceleration
+for k = 1:4                                                  % Sensor 1 bis 4
+    S = d(d(:,1) == k,:);                                    % alle Zeilen dieses Sensors
+    [t, iu] = unique((S(:,2) - t0) * 1e-6);                  % Zeit in s, doppelte Zeitstempel entfernen
+    S = S(iu, :);                                            % passende Zeilen behalten
+    aWeltLin = zeros(numel(t), 2);                           % Platz fuer a_x und a_y im Weltsystem
+    for n = 1:numel(t)                                       % jeden Messwert einzeln
+        w = S(n,11); x = S(n,12); y = S(n,13); z = S(n,14);  % Quaternion
+        psi = atan2(2*(w*z + x*y), 1 - 2*(y^2 + z^2));       % Gierwinkel in rad
+        R = [cos(psi), -sin(psi); sin(psi), cos(psi)];       % 2D-Rotationsmatrix
+        aWeltLin(n,:) = (R * [S(n,3); S(n,4)])';             % Linear Acceleration ins Weltsystem
+    end
+    beschlLin{k} = aWeltLin;                                 % merken
+end
+
+% Fusion auf dasselbe Zeitraster wie oben
+summe = zeros(numel(tg), 2);                                 % Platz fuer die Summe
+for k = 1:4
+    summe = summe + interp1(zeit{k}, beschlLin{k}, tg + tStart);   % tg wurde oben auf 0 verschoben, daher + tStart
+end
+aLin = summe / 4;                                            % fusionierte Linear Acceleration
+
+% Offset aus den Pausen nachfuehren (gleiche Stillstaende wie oben)
+OffsetLin = mean(aLin(tg < t_OffsetBestimmung, :));          % Start-Offset aus den ersten Sekunden
+OffsetAktuell = OffsetLin;                                   % zu Beginn gilt der Start-Offset
+OffsetVerlaufLin = zeros(numel(tg), 2);                      % Offset fuer jeden Zeitpunkt
+zaehler = 0;                                                 % wie viele Werte schon in Ruhe
+for n = 1:numel(tg)                                          % jeden Zeitpunkt einzeln
+    if still(n)                                              % Ruhe?
+        zaehler = zaehler + 1;                               % Pause dauert an, mitzaehlen
+    else
+        if zaehler >= nMin                                   % war die Pause lang genug?
+            OffsetAktuell = mean(aLin(n-zaehler : n-1, :));  % Mittelwert der Pause = neuer Offset
+        end
+        zaehler = 0;                                         % Zaehler zuruecksetzen
+    end
+    OffsetVerlaufLin(n,:) = OffsetAktuell;                   % aktuellen Offset merken
+end
+
+% ZUPT + nachtraegliche Korrektur (wie Stufe 5)
+aKorrLin = aLin - OffsetVerlaufLin;                          % Beschleunigung ohne Offset
+v = zeros(numel(tg), 2);                                     % Platz fuer die Geschwindigkeit
+anfang = 1;                                                  % Beginn der aktuellen Bewegungsphase
+for n = 2:numel(tg)                                          % jeden Zeitpunkt ab dem zweiten
+    v(n,:) = v(n-1,:) + 0.5 * (aKorrLin(n,:) + aKorrLin(n-1,:)) * dt;   % Trapezregel
+    if still(n)                                              % Stillstand?
+        if ~still(n-1)                                       % ... und davor Bewegung -> Bewegungsphase zu Ende
+            rest = v(n,:);                                   % Restgeschwindigkeit
+            idx = anfang : n-1;                              % alle Zeitpunkte der Bewegungsphase
+            rampe = (idx - anfang + 1)' / (n - anfang + 1);  % linear von ~0 auf ~1
+            v(idx,:) = v(idx,:) - rampe * rest;              % Fehler linear verteilt abziehen
+        end
+        v(n,:) = 0;                                          % ZUPT
+    elseif still(n-1)                                        % Bewegung beginnt
+        anfang = n;                                          % Beginn merken
+    end
+end
+pLin = cumtrapz(tg, v);                                      % Position
+
+% Plotten
+subplot(2,4,8);
+hold on;
+grid on;
+axis equal;
+plot(pLin(:, 1), pLin(:, 2), "b");                           % Trajektorie x-y
+plot(0, 0, "k+");                                            % Start
+plot(pLin(end, 1), pLin(end, 2), "ro");                      % Ende
+xlabel("x in m"); ylabel("y in m");                          % Achsen
+title(["Stufe 5 mit", "Linear Acceleration"]);               % Titel
+fprintf("Endabstand Stufe 5 (Linear Acceleration): %.2f m\n", norm(pLin(end, :)));   % Abstand Ende - Start
+
+sgtitle(datei + " | Felder 1-7: Rohbeschleunigung, Feld 8: Linear Acceleration", "Interpreter", "none");   % Gesamttitel
 
 %% Als PDF speichern
 [~, name] = fileparts(datei);                       % Dateiname des Logs ohne Endung
-exportgraphics(fig, fullfile(pfad, name + "_Stufen_Roh.pdf"), "ContentType", "vector");   % NEU: fig statt gcf, eigener Dateiname
+exportgraphics(fig, fullfile(pfad, name + "_Stufen_Roh.pdf"), "ContentType", "vector");   % fig statt gcf, eigener Dateiname
