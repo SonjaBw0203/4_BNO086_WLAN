@@ -298,8 +298,163 @@ xlabel("x in m"); ylabel("y in m");                 % Achsen
 title("ZUPT + Offset nachgef. + Nachkorrektur");    % Titel
 fprintf("Endabstand Stufe 5: %.2f m\n", norm(p(end, :)));   % Abstand Ende - Start
 
+%% Kalman Filter Vergleich
+%% Kalman Filter Vergleich
+dt = 1 / fs;                                            % Zeitschritt des gemeinsamen Zeitrasters
+pStufe5 = p;                                            % Ergebnis von Stufe 5 als Referenz merken
 
+% 1) + 2) Linearer KF je Achse auf der fusionierten Weltbeschleunigung a (Zustand: p, v, Bias)
+[pKFx, pRTSx] = kfZupt(a(:,1), still, dt);              % x-Achse: vorwaerts (Echtzeit) und mit RTS-Glaettung
+[pKFy, pRTSy] = kfZupt(a(:,2), still, dt);              % y-Achse: vorwaerts (Echtzeit) und mit RTS-Glaettung
+pKF  = [pKFx, pKFy];                                    % KF vorwaerts
+pRTS = [pRTSx, pRTSy];                                  % KF + RTS
+
+% 3) + 4) ESKF: braucht Accelerometer und Gyro im Sensorsystem, fusioniert auf dem gemeinsamen Raster
+fSumme  = zeros(numel(tg), 3);                          % Platz fuer die Summe Accelerometer
+omSumme = zeros(numel(tg), 3);                          % Platz fuer die Summe Drehrate
+for k = 1:4
+    S = d(d(:,1) == k, :);                              % alle Zeilen dieses Sensors
+    [t, iu] = unique((S(:,2) - t0) * 1e-6);             % Zeit in s, doppelte Zeitstempel entfernen
+    S = S(iu, :);                                       % passende Zeilen behalten
+    fSumme  = fSumme  + interp1(t, S(:,16:18), tg + tStart);   % Accelerometer aufs Raster legen und aufaddieren
+    omSumme = omSumme + interp1(t, S(:,7:9),   tg + tStart);   % Drehrate aufs Raster legen und aufaddieren
+end
+fF  = fSumme / 4;                                       % fusioniertes Accelerometer
+omF = omSumme / 4;                                      % fusionierte Drehrate
+
+fStart = mean(fF(tg < 5, :));                           % Accelerometer in der Ruhe am Anfang
+gStart = norm(fStart);                                  % Betrag der Schwerkraft
+roll   = atan2(fStart(2), fStart(3));                   % Start-Rollwinkel
+pitch  = atan2(-fStart(1), sqrt(fStart(2)^2 + fStart(3)^2));   % Start-Nickwinkel
+Rx = [1 0 0; 0 cos(roll) -sin(roll); 0 sin(roll) cos(roll)];   % Drehmatrix um x
+Ry = [cos(pitch) 0 sin(pitch); 0 1 0; -sin(pitch) 0 cos(pitch)]; % Drehmatrix um y
+[pESKF, pESKFRTS] = eskfZupt(fF, omF, still, dt, gStart, Ry * Rx);   % ESKF vorwaerts und mit RTS-Glaettung
+
+% Vergleich plotten und Strecke je Schwenk ausgeben
+namen = ["Stufe 5", "KF (Echtzeit)", "KF + RTS", "ESKF (Echtzeit)", "ESKF + RTS"];   % Titel
+P = {pStufe5, pKF, pRTS, pESKF(:,1:2), pESKFRTS(:,1:2)};    % Trajektorien x-y
+start = find(diff(still) == -1) + 1;                    % Indizes: Bewegung beginnt
+ende  = find(diff(still) ==  1) + 1;                    % Indizes: Bewegung endet
+figure("Name", datei + " - Kalman-Vergleich", "Position", [50 50 1600 450]);   % eigene Figure
+for i = 1:5
+    subplot(1, 5, i); hold on; grid on; axis equal;     % ein Plot je Methode
+    plot(P{i}(:,1), P{i}(:,2), "b");                    % Trajektorie
+    plot(0, 0, "k+");                                   % Start
+    plot(P{i}(end,1), P{i}(end,2), "ro");               % Ende
+    xlabel("x in m"); ylabel("y in m"); title(namen(i));
+    strecke = [];                                       % Strecke je Schwenk
+    for j = 1:numel(start)
+        e = ende(find(ende > start(j), 1));             % Ende dieser Bewegungsphase
+        if isempty(e) || tg(e) - tg(start(j)) < 1       % kein Ende oder zu kurz (< 1 s) -> ueberspringen
+            continue;
+        end
+        strecke(end+1) = norm(P{i}(e,:) - P{i}(start(j),:));   % Abstand Anfang - Ende der Bewegung
+    end
+    fprintf("%-16s Schwenk: Mittel %.2f m, Std %.2f m, Min %.2f m, Max %.2f m\n", ...
+            namen(i), mean(strecke), std(strecke), min(strecke), max(strecke));
+end
 
 %% Als PDF speichern
 % [~, name] = fileparts(datei);                       % Dateiname des Logs ohne Endung
 % exportgraphics(gcf, fullfile(pfad, name + "_Stufen.pdf"), "ContentType", "vector");   % aktuelle Figure als PDF
+
+%% Funktionen
+
+% Linearer Kalman-Filter mit ZUPT fuer eine Achse, Zustand x = [p; v; Bias]
+function [pF, pS] = kfZupt(a, still, dt)
+    sa = 0.05;  sb = 0.002;  sz = 0.01;                 % Rauschen: Beschleunigung, Bias-Drift, ZUPT-Messung
+    F = [1 dt -0.5*dt^2; 0 1 -dt; 0 0 1];               % Uebergang: p und v aus a minus Bias
+    B = [0.5*dt^2; dt; 0];                              % Einfluss der gemessenen Beschleunigung
+    Q = sa^2*[dt^4/4 dt^3/2 0; dt^3/2 dt^2 0; 0 0 0] + diag([0 0 sb^2*dt]);   % Prozessrauschen
+    H = [0 1 0];  Rm = sz^2;                            % Messung: Geschwindigkeit (ZUPT: v = 0)
+    N = numel(a);
+    x = zeros(3,1);  P = diag([0 1e-4 0.1^2]);          % Startzustand und Startunsicherheit
+    xf = zeros(N,3); xp = xf; Pf = zeros(3,3,N); Pp = Pf;   % Speicher fuer RTS
+    Pf(:,:,1) = P;  Pp(:,:,1) = P;
+    for k = 2:N
+        x = F*x + B*a(k-1);  P = F*P*F' + Q;            % Vorhersage
+        xp(k,:) = x';  Pp(:,:,k) = P;                   % Vorhersage merken
+        if still(k)                                     % Stillstand -> ZUPT-Update
+            K = P*H' / (H*P*H' + Rm);                   % Kalman-Verstaerkung
+            x = x + K*(0 - H*x);                        % Korrektur mit v = 0
+            P = (eye(3) - K*H)*P;                       % Unsicherheit verkleinern
+        end
+        xf(k,:) = x';  Pf(:,:,k) = P;                   % gefilterten Zustand merken
+    end
+    xs = xf;                                            % RTS-Glaettung rueckwaerts
+    for k = N-1:-1:1
+        C = Pf(:,:,k)*F' / Pp(:,:,k+1);                 % Glaettungsverstaerkung
+        xs(k,:) = (xf(k,:)' + C*(xs(k+1,:)' - xp(k+1,:)'))';
+    end
+    pF = xf(:,1);  pS = xs(:,1);                        % Positionen vorwaerts und geglaettet
+end
+
+% Error-State-Kalman-Filter mit ZUPT
+% Nominal: Strapdown (R mit Gyro drehen, ins Weltsystem, g abziehen, integrieren)
+% Fehlerzustand (15): dp, dv, Neigungsfehler, Accelerometer-Bias, Gyro-Bias
+function [pF, pS] = eskfZupt(f, om, still, dt, g0, R0)
+    sa = 0.05;  sg = 0.005;  sba = 1e-3;  sbg = 1e-4;  sz = 0.01;   % Rauschwerte
+    N = size(f,1);
+    p = zeros(3,1);  v = zeros(3,1);  R = R0;           % Startposition, -geschwindigkeit, -lage
+    ba = zeros(3,1);  bg = zeros(3,1);                  % Start-Biase
+    P = diag([0 0 0, 1e-4 1e-4 1e-4, deg2rad(1)^2*[1 1 1], 0.05^2*[1 1 1], 0.01^2*[1 1 1]]);   % Startunsicherheit
+    H = [zeros(3) eye(3) zeros(3,9)];  Rz = sz^2*eye(3);    % Messung: Geschwindigkeit (ZUPT)
+    pF = zeros(N,3);  Pf = zeros(15,15,N);  Pp = Pf;  Fk = Pf;  du = zeros(15,N);   % Speicher fuer RTS
+    Pf(:,:,1) = P;
+    for k = 2:N
+        w  = om(k-1,:)' - bg;                           % Drehrate ohne Gyro-Bias
+        aB = f(k-1,:)' - ba;                            % Beschleunigung ohne Accelerometer-Bias
+        aW = R*aB - [0; 0; g0];                         % ins Weltsystem drehen, Schwerkraft abziehen
+        dR = expSO3(w*dt);                              % Drehung in diesem Zeitschritt
+        Fm = eye(15);                                   % Uebergangsmatrix des Fehlerzustands
+        Fm(1:3,4:6)     = eye(3)*dt;                    % dp <- dv
+        Fm(4:6,7:9)     = -R*skew(aB)*dt;               % dv <- Neigungsfehler
+        Fm(4:6,10:12)   = -R*dt;                        % dv <- Accelerometer-Bias
+        Fm(7:9,7:9)     = dR';                          % Neigungsfehler mitdrehen
+        Fm(7:9,13:15)   = -eye(3)*dt;                   % Neigungsfehler <- Gyro-Bias
+        p = p + v*dt + 0.5*aW*dt^2;                     % Nominal: Position
+        v = v + aW*dt;                                  % Nominal: Geschwindigkeit
+        R = R*dR;                                       % Nominal: Lage
+        Q = zeros(15);                                  % Prozessrauschen
+        Q(4:6,4:6)     = sa^2*dt^2*eye(3);
+        Q(7:9,7:9)     = sg^2*dt^2*eye(3);
+        Q(10:12,10:12) = sba^2*dt*eye(3);
+        Q(13:15,13:15) = sbg^2*dt*eye(3);
+        P = Fm*P*Fm' + Q;                               % Vorhersage der Unsicherheit
+        Pp(:,:,k) = P;  Fk(:,:,k) = Fm;                 % fuer RTS merken
+        if still(k)                                     % Stillstand -> ZUPT-Update
+            K  = P*H' / (H*P*H' + Rz);                  % Kalman-Verstaerkung
+            dx = K*(zeros(3,1) - v);                    % geschaetzter Fehler aus v = 0
+            P  = (eye(15) - K*H)*P;                     % Unsicherheit verkleinern
+            p  = p + dx(1:3);                           % Fehler in den Nominalzustand uebernehmen
+            v  = v + dx(4:6);
+            R  = R*expSO3(dx(7:9));
+            ba = ba + dx(10:12);
+            bg = bg + dx(13:15);
+            du(:,k) = dx;                               % Korrektur fuer RTS merken
+        end
+        Pf(:,:,k) = P;  pF(k,:) = p';                   % Ergebnis merken
+    end
+    pS = pF;  ds = zeros(15,1);                         % RTS-Glaettung rueckwaerts auf dem Fehlerzustand
+    for k = N-1:-1:1
+        C  = Pf(:,:,k)*Fk(:,:,k+1)' / Pp(:,:,k+1);      % Glaettungsverstaerkung
+        ds = C*(ds + du(:,k+1));                        % geglaetteter Fehler zum Zeitpunkt k
+        pS(k,:) = pF(k,:) + ds(1:3)';                   % geglaettete Position
+    end
+end
+
+% Kreuzprodukt-Matrix
+function S = skew(v)
+    S = [0 -v(3) v(2); v(3) 0 -v(1); -v(2) v(1) 0];
+end
+
+% Drehmatrix aus Drehwinkel-Vektor (Rodrigues-Formel)
+function R = expSO3(phi)
+    w = norm(phi);                                      % Drehwinkel
+    if w < 1e-12
+        R = eye(3);                                     % keine Drehung
+        return;
+    end
+    K = skew(phi / w);                                  % Kreuzprodukt-Matrix der Drehachse
+    R = eye(3) + sin(w)*K + (1 - cos(w))*K*K;           % Rodrigues
+end

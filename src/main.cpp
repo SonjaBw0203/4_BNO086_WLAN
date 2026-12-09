@@ -19,7 +19,13 @@ extern "C" {
   int bnoA_sh2_saveDcdNow(void);
   int bnoB_sh2_saveDcdNow(void);   
   int bnoC_sh2_saveDcdNow(void); 
-  int bnoD_sh2_saveDcdNow(void);   
+  int bnoD_sh2_saveDcdNow(void);  
+
+  int bnoA_sh2_setDcdAutoSave(bool enabled); int bnoB_sh2_setDcdAutoSave(bool enabled);   // automatisches Speichern der Kalibrierung
+  int bnoC_sh2_setDcdAutoSave(bool enabled); int bnoD_sh2_setDcdAutoSave(bool enabled);
+  
+  int bnoA_sh2_devReset(void); int bnoB_sh2_devReset(void);   // Sensor neu starten (Kalibrierung bleibt erhalten)
+int bnoC_sh2_devReset(void); int bnoD_sh2_devReset(void);
 
   //TEST:
     int bnoA_sh2_getCalConfig(uint8_t *pSensors);  // Kalibrier-Einstellung von Sensor 1 auslesen
@@ -273,8 +279,10 @@ void setup() {
       Serial.println("Sensor 4 nicht gefunden"); 
     }
 
-    reportsAn(bno1); reportsAn(bno2); reportsAn(bno3); reportsAn(bno4);
+      // Ablageort fuer Messwerte im Treiber setzen, bevor Daten ankommen koennen (sonst Absturz durch NULL-Zeiger)
+    bno1.getSensorEvent(&w); bno2.getSensorEvent(&w); bno3.getSensorEvent(&w); bno4.getSensorEvent(&w);
 
+    bnoA_sh2_devReset(); bnoB_sh2_devReset(); bnoC_sh2_devReset(); bnoD_sh2_devReset();  // Sensoren neu starten, gespeicherte Kalibrierung wird geladen
     //bnoA_sh2_clearDcdAndReset(); bnoB_sh2_clearDcdAndReset(); bnoC_sh2_clearDcdAndReset(); bnoD_sh2_clearDcdAndReset(); // gelernte Offsets löschen
 
     // Sende-Task auf Kern 0 starten (Funktion, Name, Stackgroesse, Parameter, Prioritaet, Handle, Kern)
@@ -288,6 +296,7 @@ void loop() {
     reportsAn(bno1);
     delay(100);
     bnoA_sh2_setCalConfig(KALI);
+    bnoA_sh2_setDcdAutoSave(false);   // nicht automatisch speichern, nur noch mit 's'
 
     //TEST:
     uint8_t c; bnoA_sh2_getCalConfig(&c); Serial.printf("Kali S1: %u\n", c); // Kontrolle
@@ -298,18 +307,21 @@ void loop() {
     reportsAn(bno2);
     delay(100);
     bnoB_sh2_setCalConfig(KALI);
+    bnoB_sh2_setDcdAutoSave(false);   // nicht automatisch speichern, nur noch mit 's'
   }
   if (bno3.wasReset()) 
   {
     reportsAn(bno3);
     delay(100);
     bnoC_sh2_setCalConfig(KALI);
+    bnoC_sh2_setDcdAutoSave(false);   // nicht automatisch speichern, nur noch mit 's'
   }
   if (bno4.wasReset()) 
   {
     reportsAn(bno4);
     delay(100);
     bnoD_sh2_setCalConfig(KALI);
+    bnoD_sh2_setDcdAutoSave(false);   // nicht automatisch speichern, nur noch mit 's'
   }
 
     // Befehle aus dem seriellen Monitor: 'k' = Kalibriermodus starten, 's' = speichern und zurueck in den Normalbetrieb

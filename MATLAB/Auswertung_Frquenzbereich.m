@@ -1,8 +1,9 @@
 %% FFT und Welch fuer alle drei Achsen
-clear; clc; close all;
+ %clear; clc; 
+ %close all;
 k    = 1;          % Sensor (1-4)
 fs   = 100;        % Abtastrate in Hz
-nfft = 4096;       % Abschnittslaenge fuer Welch (41 s)
+nfft = 4096/8;       % Abschnittslaenge fuer Welch (41 s)
 achsen = ["a_x" "a_y" "a_z"];                                    % NEU: Achsennamen
 
 % --- Einlesen ---
