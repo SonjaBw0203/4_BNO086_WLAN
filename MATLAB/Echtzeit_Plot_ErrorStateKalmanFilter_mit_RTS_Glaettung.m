@@ -86,12 +86,12 @@ legend([h_bahn h_rts], ["ESKF" "ESKF + RTS"]);      % Legende
 titel = title("Initialisierung: Geraet " + t_init + " s ruhig halten");
 
 % Speicher
-N_letzt = 20;           % Anzahl der letzten Werte je Sensor, die für interp1 aufgehoben werden
+N_letzt = 500;           % Anzahl der letzten Werte je Sensor, die für interp1 aufgehoben werden
 zeit = cell(1,4);       % letzte Werte je Sensor: Zeit
 acc = cell(1,4);        % letzte Werte je Sensor: Acc
 gyr = cell(1,4);        % letzte Werte je Sensor: Drehrate
 t_erst = zeros(1,4);    % erster Zeitstempel je Sensor (0 = noch nichts angekommen)
-N_max = 200000;         % maximale Anzahl Rasterpunkte
+N_max = 1000000;         % maximale Anzahl Rasterpunkte
 t = zeros(N_max,1);     % Zeit der Rasterpunkte (ab 0)
 f = zeros(N_max,3);     % fusioniertes Accelerometer auf dem Raster
 om = zeros(N_max,3);    % fusionierte Drehrate auf dem Raster
@@ -137,8 +137,8 @@ while ishandle(fig)
         if startsWith(zl, 'G') && contains(zl, 'GSV')                       % GSV-Zeile eines GPS
             feld = split(zl, ',');                                          % in Felder zerlegen
             if numel(feld) >= 4 && strcmp(feld{3}, '1')                     % vollstaendig und erste GSV-Zeile der Gruppe
-                fprintf("GPS %c: %s Satelliten sichtbar\n", zl(2), feld{4}); 
-            end   % nur erste GSV-Zeile je Gruppe ausgeben
+                fprintf("GPS %c: %s Satelliten sichtbar\n", zl(2), feld{4});
+             end   % nur erste GSV-Zeile je Gruppe ausgeben
         end
         if count(zl, '|') ~= 4, continue; end       % nur BNO-Zeilen (GPS-Zeilen fallen raus)
         w = sscanf(strrep(zl, '|', ' '), '%f')';    % in Zahlen umwandeln
@@ -158,7 +158,7 @@ while ishandle(fig)
     end
     if numel(zeit{1}) < 2 || numel(zeit{2}) < 2 || numel(zeit{3}) < 2 || numel(zeit{4}) < 2, continue; end   % noch nicht von allen 4 Sensoren mindestens 2 Werte
     if ~start                                       % Raster noch nicht gestartet
-        tStart = max(t_erst);                       % alle Sensoren haben Daten ab hier
+        tStart = max([zeit{1}(1) zeit{2}(1) zeit{3}(1) zeit{4}(1)]);   % aeltester noch gespeicherter Wert, den alle Sensoren haben
         start = true;
     end
 

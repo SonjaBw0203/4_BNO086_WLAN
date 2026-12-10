@@ -126,7 +126,10 @@ struct Messung {
 // Delays geben dem Sensor Zeit, jeden Befehl zu verarbeiten.
 template <class B> void reportsAn(B &b) {
   //b.enableReport(SH2_LINEAR_ACCELERATION, 20000);  delay(100);
-  b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
+ // b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
+    b.enableReport(SH2_GYROSCOPE_UNCALIBRATED, 20000); delay(100);
+    
+
   b.enableReport(SH2_GAME_ROTATION_VECTOR, 20000); delay(100);
   b.enableReport(SH2_ACCELEROMETER, 20000); delay(100);
   b.enableReport(SH2_GRAVITY, 20000); delay(100);
@@ -150,8 +153,12 @@ bool merke(int s) {
     // case SH2_LINEAR_ACCELERATION:
     //   tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
     //   return true;
-    case SH2_GYROSCOPE_CALIBRATED:
-      tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
+    // case SH2_GYROSCOPE_CALIBRATED:
+    //   tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
+    //   break;
+      
+          case SH2_GYROSCOPE_UNCALIBRATED:
+      tG[s] = t; g[s][0] = u.gyroscopeUncal.x; g[s][1] = u.gyroscopeUncal.y; g[s][2] = u.gyroscopeUncal.z;
       break;
     case SH2_GAME_ROTATION_VECTOR:
       tQ[s] = t; q[s][0] = u.gameRotationVector.real; q[s][1] = u.gameRotationVector.i;
