@@ -68,7 +68,8 @@ void gpsStarten(HardwareSerial &g, int rx, int tx)
   g.end(); // UART schließen
   g.begin(115200, SERIAL_8N1, rx, tx); // GPS auf 115200 Baud starten
   delay(100);  
-g.print("$PMTK314,0,1,0,1,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0*2D\r\n"); // GGA, RMC jede Messung, GSV jede 5. Messung  delay(50);
+  g.print("$PMTK314,0,1,0,1,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0*2D\r\n"); // GGA, RMC jede Messung, GSV jede 5. Messung  
+  delay(50);
   g.print("$PMTK220,100*2F\r\n"); // 10 Hz Ausgabe
   delay(50);
   g.print("$PMTK386,0*23\r\n"); // static Navigation aus (kleine v nicht auf 0)
