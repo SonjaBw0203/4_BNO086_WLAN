@@ -134,7 +134,12 @@ while ishandle(fig)
 
     for z = 1:numel(zeilen)
         zl = char(zeilen(z));
-        if startsWith(zl, 'G'), disp(zl); end       % GPS-Zeile roh im Command Window anzeigen
+        if startsWith(zl, 'G') && contains(zl, 'GSV')                       % GSV-Zeile eines GPS
+            feld = split(zl, ',');                                          % in Felder zerlegen
+            if numel(feld) >= 4 && strcmp(feld{3}, '1')                     % vollstaendig und erste GSV-Zeile der Gruppe
+                fprintf("GPS %c: %s Satelliten sichtbar\n", zl(2), feld{4}); 
+            end   % nur erste GSV-Zeile je Gruppe ausgeben
+        end
         if count(zl, '|') ~= 4, continue; end       % nur BNO-Zeilen (GPS-Zeilen fallen raus)
         w = sscanf(strrep(zl, '|', ' '), '%f')';    % in Zahlen umwandeln
         if numel(w) ~= 18, continue; end            % fehlerhafte Zeilen entfernen
