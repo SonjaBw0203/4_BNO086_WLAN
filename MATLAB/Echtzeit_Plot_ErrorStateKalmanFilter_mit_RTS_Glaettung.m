@@ -105,6 +105,7 @@ I3 = diag([1 1 1]);     % Einheitsmatrix 3*3
 I15 = diag(ones(1,15)); % Einheitsmatrix 15*15
 puffer = '';            % Empfangspuffer
 t_plot = tic;           % Zeit seit letztem Plot
+t_ausgabe = tic;        % Zeit seit letzter Ausgabe im Command Window
 
 % Speicher RTS-Glättung (nur fuer den aktuellen Abschnitt)
 F_seg      = zeros(15,15,N_seg);    % F je Schritt
@@ -133,6 +134,7 @@ while ishandle(fig)
 
     for z = 1:numel(zeilen)
         zl = char(zeilen(z));
+        if startsWith(zl, 'G'), disp(zl); end       % GPS-Zeile roh im Command Window anzeigen
         if count(zl, '|') ~= 4, continue; end       % nur BNO-Zeilen (GPS-Zeilen fallen raus)
         w = sscanf(strrep(zl, '|', ' '), '%f')';    % in Zahlen umwandeln
         if numel(w) ~= 18, continue; end            % fehlerhafte Zeilen entfernen
@@ -167,7 +169,15 @@ while ishandle(fig)
         t_neu = tStart + m*dt;                      % Zeit des naechsten Rasterpunkts
     end
     if m == 0, continue; end                        % noch kein Rasterpunkt
-
+    
+        % alle 10 s Beschleunigungen im Command Window ausgeben
+    if toc(t_ausgabe) > 10
+        fprintf("t = %.1f s   fusioniert: [%.3f %.3f %.3f] m/s^2\n", t(m), f(m,:));   % Mittelwert der 4 Sensoren
+        for k = 1:4
+            fprintf("   Sensor %d: [%.3f %.3f %.3f] m/s^2\n", k, acc{k}(end,:));      % letzter Wert je Sensor
+        end
+        t_ausgabe = tic;                            % Zeit neu starten
+    end
 
     %% Initialisierung (Ruhe am Anfang)
     if ~init
