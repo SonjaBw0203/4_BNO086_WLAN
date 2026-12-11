@@ -33,7 +33,7 @@ int bnoC_sh2_devReset(void); int bnoD_sh2_devReset(void);
 
 // Dynamische Eigenkalibrierung: im Normalbetrieb nur Gyro, im Kalibriermodus alle
 const uint8_t KALI_NORMAL = SH2_CAL_GYRO;                                 // Messbetrieb: nur Gyro-Offset nachfuehren
-const uint8_t KALI_VOLL   = (SH2_CAL_ACCEL | SH2_CAL_GYRO | SH2_CAL_MAG); // Kalibriermodus: alles lernen
+const uint8_t KALI_VOLL   = (SH2_CAL_ACCEL | SH2_CAL_GYRO ); // Kalibriermodus: alles lernen
 uint8_t KALI = KALI_NORMAL;                                               // aktuelle Einstellung (nach dem Einschalten: Normalbetrieb)
 
 // Pinbelegung: Chip-Select und Interrupt-Leitung je Sensor
@@ -126,10 +126,8 @@ struct Messung {
 // Delays geben dem Sensor Zeit, jeden Befehl zu verarbeiten.
 template <class B> void reportsAn(B &b) {
   //b.enableReport(SH2_LINEAR_ACCELERATION, 20000);  delay(100);
- // b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
-    b.enableReport(SH2_GYROSCOPE_UNCALIBRATED, 20000); delay(100);
-    
-
+  b.enableReport(SH2_GYROSCOPE_CALIBRATED, 20000); delay(100);
+  // b.enableReport(SH2_GYROSCOPE_UNCALIBRATED, 20000); delay(100);
   b.enableReport(SH2_GAME_ROTATION_VECTOR, 20000); delay(100);
   b.enableReport(SH2_ACCELEROMETER, 20000); delay(100);
   b.enableReport(SH2_GRAVITY, 20000); delay(100);
@@ -153,13 +151,13 @@ bool merke(int s) {
     // case SH2_LINEAR_ACCELERATION:
     //   tA[s] = t; a[s][0] = u.linearAcceleration.x; a[s][1] = u.linearAcceleration.y; a[s][2] = u.linearAcceleration.z;
     //   return true;
-    // case SH2_GYROSCOPE_CALIBRATED:
-    //   tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
-    //   break;
-      
-          case SH2_GYROSCOPE_UNCALIBRATED:
-      tG[s] = t; g[s][0] = u.gyroscopeUncal.x; g[s][1] = u.gyroscopeUncal.y; g[s][2] = u.gyroscopeUncal.z;
+    case SH2_GYROSCOPE_CALIBRATED:
+      tG[s] = t; g[s][0] = u.gyroscope.x; g[s][1] = u.gyroscope.y; g[s][2] = u.gyroscope.z;
       break;
+      
+      //     case SH2_GYROSCOPE_UNCALIBRATED:
+      // tG[s] = t; g[s][0] = u.gyroscopeUncal.x; g[s][1] = u.gyroscopeUncal.y; g[s][2] = u.gyroscopeUncal.z;
+      // break;
     case SH2_GAME_ROTATION_VECTOR:
       tQ[s] = t; q[s][0] = u.gameRotationVector.real; q[s][1] = u.gameRotationVector.i;
       q[s][2] = u.gameRotationVector.j; q[s][3] = u.gameRotationVector.k;
@@ -255,6 +253,7 @@ void setup() {
   
   ring = xRingbufferCreate(131072, RINGBUF_TYPE_NOSPLIT);  // 128 kBRingpuffer anlegen (Kern 1 schreibt, Kern 0 liest )
 
+  delay(1000); 
   gpsStarten(gps1, GPS1_RX, GPS1_TX); // GPS 1 starten
   gpsStarten(gps2, GPS2_RX, GPS2_TX); // GPS 2 starten
 
