@@ -53,6 +53,9 @@ sigma_bg = 1e-4;%ZAHL BESTIMMEN       % Bias Gyro
 sigma_z = 0.01;%ZAHL BESTIMMEN        % Messunsicherheit wenn Stillstanderkennung Stillstand erkennt
 H = [zeros(3,3) diag([1 1 1]) zeros(3,9)];      % H * delta_x = Geschwindigkeitsfehler aus der Fehlerzustandsmatrix
 R_z = diag([sigma_z^2, sigma_z^2 sigma_z^2]);   % Messrauschen als Matrix        
+sigma_gps = 0.1;%ZAHL BESTIMMEN       % Messunsicherheit GPS-Geschwindigkeit in m/s
+v_min_gps = 0.3;%ZAHL BESTIMMEN       % darunter wird GPS nicht genutzt (zu ungenau), in m/s
+v_max_gps = 5;                        % darueber ist der Wert unplausibel (Ausreisser), in m/s
 
 % Parameter Stillstandserkennung 
 N_fenster = 15;     % Fensterlänge in Werten
@@ -106,6 +109,7 @@ I15 = diag(ones(1,15)); % Einheitsmatrix 15*15
 puffer = '';            % Empfangspuffer
 t_plot = tic;           % Zeit seit letztem Plot
 t_ausgabe = tic;        % Zeit seit letzter Ausgabe im Command Window
+v_gps = 0;  gps_neu = false;    % letzte GPS-Geschwindigkeit in m/s, noch nicht genutzt?
 
 % Speicher RTS-Glättung (nur fuer den aktuellen Abschnitt)
 F_seg      = zeros(15,15,N_seg);    % F je Schritt
@@ -139,6 +143,13 @@ while ishandle(fig)
             if numel(feld) >= 4 && strcmp(feld{3}, '1')                     % vollstaendig und erste GSV-Zeile der Gruppe
                 fprintf("GPS %c: %s Satelliten sichtbar\n", zl(2), feld{4});
              end   % nur erste GSV-Zeile je Gruppe ausgeben
+        end
+        if startsWith(zl, 'G') && contains(zl, 'RMC')                       % RMC-Zeile eines GPS
+            feld = split(zl, ',');                                          % in Felder zerlegen
+            if numel(feld) >= 8 && strcmp(feld{3}, 'A')                     % vollstaendig und gueltiger Fix
+                v_gps = str2double(feld{8}) * 0.514444;                     % Geschwindigkeit von Knoten in m/s
+                gps_neu = v_gps < v_max_gps;                                % nur plausible Werte freigeben (NaN ergibt false)
+            end
         end
         if count(zl, '|') ~= 4, continue; end       % nur BNO-Zeilen (GPS-Zeilen fallen raus)
         w = sscanf(strrep(zl, '|', ' '), '%f')';    % in Zahlen umwandeln
@@ -271,14 +282,23 @@ while ishandle(fig)
         P_vor_seg(:,:,i) = P;               % P vor dem Update
         dx_seg(:,i)      = zeros(15,1);     % noch keine Korrektur
 
-        %% 2. Update (nur im Stillstand, ZUPT)
-        if still
-            z = [0; 0; 0];                          % Messung: Geschwindigkeit ist 0
-            y = z - v;                              % Innovation
-            K = P * H' / (H * P * H' + R_z);        % Kalman-Gain (15x3)
-            delta_x = K * y;                        % Fehlerzustand schaetzen (15x1)
-            P = (I15 - K * H) * P;                  % Kovarianz aktualisieren
-            dx_seg(:,i) = delta_x;                  % Korrektur für RTS merken
+        %% 2. Update (Stillstand -> ZUPT, sonst neue GPS-Geschwindigkeit)
+        gps_ok = ~still && gps_neu && v_gps > v_min_gps && norm(v(1:2)) > 0.05;  % GPS als Referenzmessung nutzbar?
+        gps_neu = false;                                % GPS-Wert ist verbraucht
+        if still || gps_ok
+            if still                                    % Referenzmessung Stillstand
+                y = [0; 0; 0] - v;                      % Innovation: 0 - Geschwindigkeit aus dem Nominalzustand
+                H_akt = H;  R_akt = R_z;                % Messmodell ZUPT
+            else                                        % Referenzmessung GPS (Betrag)
+                v_h = norm(v(1:2));                     % Betrag der horizontalen Geschwindigkeit aus dem Nominalzustand
+                y = v_gps - v_h;                        % Innovation: GPS-Betrag - Betrag aus dem Nominalzustand
+                H_akt = [0 0 0 v(1)/v_h v(2)/v_h 0 zeros(1,9)];   % waehlt aus dem Fehlerzustand den Geschwindigkeitsfehler in Bewegungsrichtung
+                R_akt = sigma_gps^2;                    % Messrauschen GPS
+            end
+            K = P * H_akt' / (H_akt * P * H_akt' + R_akt);   % Kalman-Gain
+            delta_x = K * y;                            % Fehlerzustand schaetzen (15x1)
+            P = (I15 - K * H_akt) * P;                  % Kovarianz des Fehlerzustands aktualisieren
+            dx_seg(:,i) = delta_x;                      % Korrektur für RTS merken
 
             %% 3. Injection
             p   = p   + delta_x(1:3);               % Position korrigieren
