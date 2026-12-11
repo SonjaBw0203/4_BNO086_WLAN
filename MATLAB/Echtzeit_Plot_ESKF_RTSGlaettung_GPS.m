@@ -81,7 +81,7 @@ fid = fopen(log_name, "w");                                             % Rohdat
 % Plot vorbereiten
 fig = figure("Name", "ESKF live");                  % Fenster schliessen = Messung beenden
 hold on; grid on; axis equal;
-h_bahn  = plot(NaN, NaN, "b");                      % Trajektorie ESKF
+h_bahn  = plot(NaN, NaN, "Color",[0.7 0.7 0.7]);                      % Trajektorie ESKF
 h_rts   = plot(NaN, NaN, "k", "LineWidth", 1.5);    % Trajektorie ESKF + RTS
 h_punkt = plot(NaN, NaN, "ro", "MarkerFaceColor", "r");   % aktuelle Position
 xlabel("x in m"); ylabel("y in m");
@@ -354,7 +354,7 @@ disp("Gespeichert: " + log_name);
 
 %% Plot
 figure("Name", log_name); hold on; grid on; axis equal;
-plot(pos(1:n,1), pos(1:n,2), "b");                          % Trajektorie ESKF
+plot(pos(1:n,1), pos(1:n,2), "Color", [0.7 0.7 0.7]);                          % Trajektorie ESKF
 plot(pos_rts(1:n,1), pos_rts(1:n,2), "k", "LineWidth", 1.5);% Trajektorie ESKF + RTS
 plot(0, 0, "k+");                                           % Start
 plot(pos(n,1), pos(n,2), "ro");                             % Ende

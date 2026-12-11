@@ -56,8 +56,8 @@ R_z = diag([sigma_z^2, sigma_z^2 sigma_z^2]);   % Messrauschen als Matrix
 
 % Parameter Stillstandserkennung 
 N_fenster = 15;     % Fensterlänge in Werten
-schwelle_a = 0.03;%ZAHL BESTIMMEN     % Schwelle Acc in m/s^2
-schwelle_g = 0.05;%ZAHL BESTIMMEN     % Schwelle Drehrate in rad/s
+schwelle_a = 0.09;   %ZAHL BESTIMMEN - getan   % Schwelle Acc in m/s^2
+schwelle_g = 0.05;  %ZAHL BESTIMMEN - getan    % Schwelle Drehrate in rad/s
 
 % Parameter RTS-Glättung
 n_ruhe = 30;        % so viele Stillstands-Schritte nach einer Bewegung, dann wird der Abschnitt geglättet (30 = 0,3 s)
